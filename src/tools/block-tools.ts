@@ -7,6 +7,11 @@ import minecraftData from 'minecraft-data';
 import { ToolFactory } from '../tool-factory.js';
 import { log } from '../logger.js';
 import { coerceCoordinates } from './coordinate-utils.js';
+import { settleAndCloseWindow, sleep, walkWithinReach } from './interaction-utils.js';
+
+const BED_SEARCH_DISTANCE = 32;
+// A skipped night takes about five seconds; after this, other players are probably still awake.
+const SLEEP_WAIT_MS = 15000;
 
 type FaceDirection = 'up' | 'down' | 'north' | 'south' | 'east' | 'west';
 const MAX_FIND_BLOCKS_COUNT = 256;
@@ -187,6 +192,72 @@ export function registerBlockTools(factory: ToolFactory, getBot: () => mineflaye
         .join('\n');
 
       return factory.createResponse(`Found ${blocks.length} ${blockType} block(s) within ${maxDistance} blocks:\n${blocksList}`);
+    }
+  );
+
+  factory.registerTool(
+    "use-block",
+    "Right-click a block, e.g. open a door or gate, press a button or flip a lever. Any held item is used on it too",
+    {
+      x: z.coerce.number().describe("X coordinate"),
+      y: z.coerce.number().describe("Y coordinate"),
+      z: z.coerce.number().describe("Z coordinate"),
+    },
+    async ({ x, y, z }) => {
+      ({ x, y, z } = coerceCoordinates(x, y, z));
+
+      const bot = getBot();
+      const position = new Vec3(x, y, z);
+      const block = bot.blockAt(position);
+
+      if (!block || block.name === 'air') {
+        return factory.createResponse(`No block found at position (${x}, ${y}, ${z})`);
+      }
+      if (bot.isABed(block)) {
+        return factory.createResponse('Use the sleep tool for beds');
+      }
+
+      await walkWithinReach(bot, position);
+      await bot.activateBlock(block);
+      await settleAndCloseWindow(bot);
+
+      const state = Object.entries(bot.blockAt(position)?.getProperties() ?? {})
+        .filter(([name]) => name === 'open' || name === 'powered')
+        .map(([name, value]) => `${name}: ${value}`)
+        .join(', ');
+      return factory.createResponse(`Used ${block.name} at (${x}, ${y}, ${z})${state ? `, now ${state}` : ''}`);
+    }
+  );
+
+  factory.registerTool(
+    "sleep",
+    "Sleep in the nearest bed to skip the night. Also sets the bot's respawn point",
+    {},
+    async () => {
+      const bot = getBot();
+      if (!bot.game.dimension.includes('overworld')) {
+        throw new Error('Beds explode outside the overworld');
+      }
+
+      const bed = bot.findBlock({ matching: (block) => bot.isABed(block), maxDistance: BED_SEARCH_DISTANCE });
+      if (!bed) {
+        return factory.createResponse(`No bed found within ${BED_SEARCH_DISTANCE} blocks`);
+      }
+
+      if (bot.entity.position.distanceTo(bed.position) > 2) {
+        await bot.pathfinder.goto(new goals.GoalNear(bed.position.x, bed.position.y, bed.position.z, 2));
+      }
+      await bot.sleep(bed);
+
+      const deadline = Date.now() + SLEEP_WAIT_MS;
+      while (bot.isSleeping && Date.now() < deadline) {
+        await sleep(100);
+      }
+      if (bot.isSleeping) {
+        await bot.wake();
+        return factory.createResponse('Got up again because the night was not skipped. Other players may need to sleep too');
+      }
+      return factory.createResponse('Slept and woke up');
     }
   );
 }

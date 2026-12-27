@@ -80,6 +80,15 @@ The bot logs a URL and a short code to stderr. Open the URL on any device, enter
 
 Tokens are cached in `~/.minecraft/nmp-cache` on Linux (`~/Library/Application Support/minecraft/nmp-cache` on macOS, `%APPDATA%\.minecraft\nmp-cache` on Windows). Anyone who can read these files can use the account, so keep them private: run `chmod 700 ~/.minecraft/nmp-cache`, and never commit or share them.
 
+### Giving the bot instructions in-game
+
+Add `--prompt-users <player>` (comma-separated for several) to let those players instruct the bot from inside Minecraft. Names must match exactly. Then tell your AI client something like "keep taking prompts from the game until I say stop".
+
+- Whisper: `/msg <bot-name> follow me`
+- Public chat, starting with the bot's name: `<bot-name> follow me`
+
+Messages are kept while the bot is busy, but they are only acted on while the AI client keeps calling `wait-for-prompt`. The option is off by default. Listed players can instruct your AI client, including any other tools it has, so only list people you trust. On offline-mode servers anyone can join under any name, so don't use it there. Needs Minecraft 1.19.1 or newer.
+
 ## Running
 
 Make sure Minecraft game is running and the world is opened to LAN. Then start Claude Desktop application and the bot should join the game. 
@@ -100,12 +109,18 @@ Example usage: [shared Claude chat](https://claude.ai/share/535d5f69-f102-4cdb-9
 
 Once connected to a Minecraft server, Claude can use these commands:
 
+### Connection
+- `disconnect` - Leave the server and stay off it until `connect` is used
+- `connect` - Rejoin the server after a disconnect
+
 ### Movement
 - `get-position` - Get the current position of the bot
 - `move-to-position` - Move to specific coordinates
 - `look-at` - Make the bot look at specific coordinates
 - `jump` - Make the bot jump
 - `move-in-direction` - Move in a specific direction for a duration
+- `follow-player` - Keep following a player
+- `stop-following` - Stop following a player
 
 ### Flight
 - `fly-to` - Make the bot fly directly to specific coordinates
@@ -114,25 +129,44 @@ Once connected to a Minecraft server, Claude can use these commands:
 - `list-inventory` - List all items in the bot's inventory
 - `find-item` - Find a specific item in inventory
 - `equip-item` - Equip a specific item
+- `eat` - Eat food from the inventory
+- `drop-item` - Drop items, or hand them to a player
 
 ### Block Interaction
 - `place-block` - Place a block at specified coordinates
 - `dig-block` - Dig a block at specified coordinates
 - `get-block-info` - Get information about a block
 - `find-blocks` - Find one or more nearby blocks of a specific type
+- `use-block` - Open doors, press buttons and flip levers
+- `sleep` - Sleep in the nearest bed
 
 ### Furnace
 - `smelt-item` - Smelt items using a furnace-like block
 
+### Containers
+- `open-container` - List, deposit or withdraw items in a chest, barrel or similar block
+
+### Fishing
+- `fish` - Catch a fish in nearby water
+
 ### Entity Interaction
 - `find-entity` - Find the nearest entity of a specific type
+- `attack-entity` - Chase and attack a mob by exact name, or a player by exact username
+- `collect-items` - Pick up dropped items nearby
+- `list-entities` - List everything nearby
+- `use-entity` - Feed or shear animals, or board a boat
+- `dismount` - Get off a boat, minecart or animal
+- `trade` - List and accept villager trades
 
 ### Communication
 - `send-chat` - Send a chat message in-game
+- `send-whisper` - Send a private message to a player
+- `wait-for-prompt` - Wait for instructions from players listed in `--prompt-users`
 - `read-chat` - Get recent chat messages from players
 
 ### Game State
 - `detect-gamemode` - Detect the gamemode on game
+- `get-status` - Get health, food, held item, time of day and weather
 
 ## Contributing
 

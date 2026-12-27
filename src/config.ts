@@ -6,6 +6,7 @@ export interface ServerConfig {
   port: number;
   username: string;
   auth: 'offline' | 'microsoft';
+  promptUsers: string[];
 }
 
 export function parseConfig(): ServerConfig {
@@ -29,6 +30,12 @@ export function parseConfig(): ServerConfig {
       choices: ['offline', 'microsoft'] as const,
       description: 'Authentication mode (microsoft is required for online-mode servers)',
       default: 'offline' as const
+    })
+    .option('prompt-users', {
+      type: 'string',
+      description: 'Comma-separated players who may give the bot instructions in-game (off when empty)',
+      default: '',
+      coerce: (value: string) => String(value).split(',').map(name => name.trim()).filter(Boolean)
     })
     .help()
     .alias('help', 'h')

@@ -19,10 +19,13 @@ export class ToolFactory {
     description: string,
     schema: Record<string, unknown>,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    executor: (args: any) => Promise<McpResponse>
+    executor: (args: any, signal?: AbortSignal) => Promise<McpResponse>,
+    requiresConnection = true
   ): void {
-    this.server.tool(name, description, schema, async (args: unknown): Promise<McpResponse> => {
-      const connectionCheck = await this.connection.checkConnectionAndReconnect();
+    this.server.tool(name, description, schema, async (args: unknown, extra?: { signal: AbortSignal }): Promise<McpResponse> => {
+      const connectionCheck = requiresConnection
+        ? await this.connection.checkConnectionAndReconnect()
+        : { connected: true };
 
       if (!connectionCheck.connected) {
         return {
@@ -35,7 +38,7 @@ export class ToolFactory {
         const parsedArgs = this.shouldValidateSchema(schema)
           ? this.parseArgs(schema as ZodRawShape, args)
           : args;
-        return await executor(parsedArgs);
+        return await executor(parsedArgs, extra?.signal);
       } catch (error) {
         return this.createErrorResponse(error as Error);
       }

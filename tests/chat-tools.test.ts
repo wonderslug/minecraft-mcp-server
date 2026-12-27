@@ -3,6 +3,7 @@ import sinon from 'sinon';
 import { registerChatTools } from '../src/tools/chat-tools.js';
 import { ToolFactory } from '../src/tool-factory.js';
 import { MessageStore } from '../src/message-store.js';
+import { toolRunner } from './_tool-helper.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BotConnection } from '../src/bot-connection.js';
 import type mineflayer from 'mineflayer';
@@ -185,4 +186,22 @@ test('read-chat limits count to max messages', async (t) => {
   const result = await executor({ count: 200 });
 
   t.true(result.content[0].text.includes('10 chat message'));
+});
+
+test('send-whisper whispers to the player', async (t) => {
+  const whisper = sinon.stub();
+  const run = toolRunner((factory, getBot) => registerChatTools(factory, getBot, new MessageStore()), { whisper });
+
+  const result = await run('send-whisper', { username: 'Boss', message: 'on my way' });
+
+  t.false(result.isError);
+  t.true(whisper.calledOnceWith('Boss', 'on my way'));
+});
+
+test('send-whisper rejects a username that is not a single name', async (t) => {
+  const whisper = sinon.stub();
+  const run = toolRunner((factory, getBot) => registerChatTools(factory, getBot, new MessageStore()), { whisper });
+
+  t.true((await run('send-whisper', { username: 'Boss hi', message: 'x' })).isError);
+  t.true(whisper.notCalled);
 });

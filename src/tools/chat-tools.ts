@@ -18,6 +18,20 @@ export function registerChatTools(factory: ToolFactory, getBot: () => mineflayer
   );
 
   factory.registerTool(
+    "send-whisper",
+    "Send a private message to a player in-game",
+    {
+      username: z.string().regex(/^\w+$/, 'must be a single player name').describe("Exact username of the player"),
+      message: z.string().describe("Message to send")
+    },
+    async ({ username, message }) => {
+      const bot = getBot();
+      bot.whisper(username, message);
+      return factory.createResponse(`Whispered to ${username}: "${message}"`);
+    }
+  );
+
+  factory.registerTool(
     "read-chat",
     "Get recent chat messages from players",
     {

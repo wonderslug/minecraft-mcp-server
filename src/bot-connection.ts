@@ -2,6 +2,7 @@ import mineflayer from 'mineflayer';
 import pathfinderPkg from 'mineflayer-pathfinder';
 const { pathfinder, Movements } = pathfinderPkg;
 import minecraftData from 'minecraft-data';
+import type { PlayerChatData } from './prompts.js';
 
 const SUPPORTED_MINECRAFT_VERSION = '26.1';
 
@@ -25,6 +26,7 @@ interface BotConfig {
 interface ConnectionCallbacks {
   onLog: (level: string, message: string) => void;
   onChatMessage: (username: string, message: string) => void;
+  onPlayerChat?: (bot: mineflayer.Bot, data: PlayerChatData) => void;
 }
 
 export class BotConnection {
@@ -34,6 +36,7 @@ export class BotConnection {
   private callbacks: ConnectionCallbacks;
   private isReconnecting = false;
   private isSigningIn = false;
+  private stayDisconnected = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly reconnectDelayMs: number;
 
@@ -84,6 +87,14 @@ export class BotConnection {
       this.isSigningIn = false;
     });
 
+    bot._client.on('connect', () => {
+      // disconnect() was called before there was a socket to close.
+      if (this.stayDisconnected) {
+        this.state = 'disconnected';
+        bot.end('disconnect.quitting');
+      }
+    });
+
     bot.once('spawn', async () => {
       this.state = 'connected';
       this.callbacks.onLog('info', 'Bot spawned in world');
@@ -99,6 +110,10 @@ export class BotConnection {
     bot.on('chat', (username, message) => {
       if (username === bot.username) return;
       this.callbacks.onChatMessage(username, message);
+    });
+
+    bot._client.on('playerChat', (data: PlayerChatData) => {
+      this.callbacks.onPlayerChat?.(bot, data);
     });
 
     bot.on('kicked', (reason) => {
@@ -181,6 +196,10 @@ export class BotConnection {
   }
 
   async checkConnectionAndReconnect(): Promise<{ connected: boolean; message?: string }> {
+    if (this.stayDisconnected) {
+      return { connected: false, message: 'The bot was disconnected on request. Use the connect tool to rejoin the server.' };
+    }
+
     const currentState = this.state;
 
     if (currentState === 'disconnected') {
@@ -213,6 +232,33 @@ export class BotConnection {
     }
 
     return { connected: true };
+  }
+
+  // Leaves the server and stays off it until rejoin() is called.
+  disconnect(): void {
+    this.stayDisconnected = true;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+    }
+    if (this.isReconnecting) {
+      this.isReconnecting = false;
+      this.state = 'disconnected';
+    }
+
+    // Before the socket exists (sign-in, DNS lookup) the library cannot be stopped and connects
+    // anyway, so the 'connect' handler closes that connection as soon as it opens.
+    if (this.state === 'connecting' && !this.bot?._client.socket) {
+      return;
+    }
+
+    this.state = 'disconnected';
+    this.bot?.end('disconnect.quitting');
+  }
+
+  async rejoin(): Promise<{ connected: boolean; message?: string }> {
+    this.stayDisconnected = false;
+    return this.checkConnectionAndReconnect();
   }
 
   cleanup(): void {

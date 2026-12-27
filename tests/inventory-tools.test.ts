@@ -164,3 +164,48 @@ test('equip-item returns message when item not found', async (t) => {
 
   t.true(result.content[0].text.includes('Couldn\'t find'));
 });
+
+function setupEat(items: { name: string }[]) {
+  const mockServer = { tool: sinon.stub() } as unknown as McpServer;
+  const mockConnection = {
+    checkConnectionAndReconnect: sinon.stub().resolves({ connected: true })
+  } as unknown as BotConnection;
+  const bot = {
+    version: '26.1',
+    inventory: { items: () => items },
+    equip: sinon.stub().resolves(),
+    consume: sinon.stub().resolves()
+  };
+  registerInventoryTools(new ToolFactory(mockServer, mockConnection), () => bot as unknown as mineflayer.Bot);
+  const call = (mockServer.tool as sinon.SinonStub).getCalls().find(c => c.args[0] === 'eat');
+  return { bot, eat: call!.args[3] };
+}
+
+test('eat picks the most filling safe food by default', async (t) => {
+  const items = ['dirt', 'golden_apple', 'salmon_bucket', 'rotten_flesh', 'apple', 'cooked_beef'].map(name => ({ name }));
+  const { bot, eat } = setupEat(items);
+
+  const result = await eat({});
+
+  t.is(bot.equip.firstCall.args[0], items[5]);
+  t.true(bot.consume.calledAfter(bot.equip));
+  t.regex(result.content[0].text, /Ate cooked_beef/);
+});
+
+test('eat uses the requested food, preferring an exact name', async (t) => {
+  const items = ['cooked_chicken', 'chicken'].map(name => ({ name }));
+  const { bot, eat } = setupEat(items);
+
+  await eat({ itemName: 'chicken' });
+
+  t.is(bot.equip.firstCall.args[0], items[1]);
+});
+
+test('eat does not fall back to unsafe food', async (t) => {
+  const { bot, eat } = setupEat([{ name: 'rotten_flesh' }, { name: 'salmon_bucket' }]);
+
+  const result = await eat({});
+
+  t.false(bot.consume.called);
+  t.regex(result.content[0].text, /No safe food/);
+});

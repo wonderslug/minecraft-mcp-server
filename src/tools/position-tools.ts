@@ -126,4 +126,33 @@ export function registerPositionTools(factory: ToolFactory, getBot: () => minefl
       });
     }
   );
+
+  factory.registerTool(
+    "follow-player",
+    "Keep following a player in the background until stop-following, or until another tool moves the bot",
+    {
+      username: z.string().min(1).describe("Exact username of the player"),
+      distance: z.coerce.number().min(1).finite().optional().describe("How close to stay (default: 3)")
+    },
+    async ({ username, distance = 3 }: { username: string; distance?: number }) => {
+      const bot = getBot();
+      const player = bot.players[username]?.entity;
+      if (!player) {
+        return factory.createResponse(`The bot can't see ${username}. They may be offline or too far away`);
+      }
+
+      bot.pathfinder.setGoal(new goals.GoalFollow(player, distance), true);
+      return factory.createResponse(`Following ${username}`);
+    }
+  );
+
+  factory.registerTool(
+    "stop-following",
+    "Stop following a player",
+    {},
+    async () => {
+      getBot().pathfinder.setGoal(null);
+      return factory.createResponse('Stopped following');
+    }
+  );
 }

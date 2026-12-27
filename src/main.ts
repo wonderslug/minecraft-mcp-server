@@ -8,6 +8,9 @@ import { parseConfig } from './config.js';
 import { BotConnection } from './bot-connection.js';
 import { ToolFactory } from './tool-factory.js';
 import { MessageStore } from './message-store.js';
+import { PromptQueue, readPrompt } from './prompts.js';
+import { registerPromptTools } from './tools/prompt-tools.js';
+import { registerConnectionTools } from './tools/connection-tools.js';
 import { registerPositionTools } from './tools/position-tools.js';
 import { registerInventoryTools } from './tools/inventory-tools.js';
 import { registerBlockTools } from './tools/block-tools.js';
@@ -17,6 +20,9 @@ import { registerFlightTools } from './tools/flight-tools.js';
 import { registerGameStateTools } from './tools/gamestate-tools.js';
 import { registerCraftingTools } from './tools/crafting-tools.js';
 import { registerFurnaceTools } from './tools/furnace-tools.js';
+import { registerContainerTools } from './tools/container-tools.js';
+import { registerTradeTools } from './tools/trade-tools.js';
+import { registerFishingTools } from './tools/fishing-tools.js';
 
 process.on('unhandledRejection', (reason) => {
   log('error', `Unhandled rejection: ${reason}`);
@@ -32,12 +38,17 @@ async function main() {
   setupStdioFiltering();
 
   const messageStore = new MessageStore();
+  const prompts = new PromptQueue();
 
   const connection = new BotConnection(
     config,
     {
       onLog: log,
-      onChatMessage: (username, message) => messageStore.addMessage(username, message)
+      onChatMessage: (username, message) => messageStore.addMessage(username, message),
+      onPlayerChat: (bot, data) => {
+        const prompt = readPrompt(bot, data, config.promptUsers);
+        if (prompt) prompts.add(prompt);
+      }
     }
   );
 
@@ -51,15 +62,22 @@ async function main() {
   const factory = new ToolFactory(server, connection);
   const getBot = () => connection.getBot()!;
 
+  registerConnectionTools(factory, connection);
   registerPositionTools(factory, getBot);
   registerInventoryTools(factory, getBot);
   registerBlockTools(factory, getBot);
   registerEntityTools(factory, getBot);
   registerChatTools(factory, getBot, messageStore);
+  if (config.promptUsers.length > 0) {
+    registerPromptTools(factory, prompts);
+  }
   registerFlightTools(factory, getBot);
   registerGameStateTools(factory, getBot);
   registerCraftingTools(factory, getBot);
   registerFurnaceTools(factory, getBot);
+  registerContainerTools(factory, getBot);
+  registerTradeTools(factory, getBot);
+  registerFishingTools(factory, getBot);
 
   process.stdin.on('end', () => {
     connection.cleanup();

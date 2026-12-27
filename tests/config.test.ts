@@ -115,3 +115,20 @@ test('unknown auth value is rejected with a visible error', (t) => {
   t.regex(result.stderr, /Invalid values/);
   t.is(result.stdout, '');
 });
+
+const promptUserCases: [string[], string[]][] = [
+  [[], []],
+  [['--prompt-users', 'Boss'], ['Boss']],
+  [['--prompt-users', 'Boss, Friend'], ['Boss', 'Friend']]
+];
+
+for (const [args, expected] of promptUserCases) {
+  test(`parseConfig reads prompt users: ${args.join(' ') || 'none'}`, (t) => {
+    const originalArgv = process.argv;
+    process.argv = ['node', 'script.js', ...args];
+
+    t.deepEqual((parseConfig() as unknown as { promptUsers: string[] }).promptUsers, expected);
+
+    process.argv = originalArgv;
+  });
+}

@@ -106,3 +106,40 @@ test('detect-gamemode returns adventure mode', async (t) => {
 
   t.true(result.content[0].text.includes('adventure'));
 });
+
+function getStatusExecutor(bot: object) {
+  const mockServer = { tool: sinon.stub() } as unknown as McpServer;
+  const mockConnection = {
+    checkConnectionAndReconnect: sinon.stub().resolves({ connected: true })
+  } as unknown as BotConnection;
+  registerGameStateTools(new ToolFactory(mockServer, mockConnection), () => bot as mineflayer.Bot);
+  return (mockServer.tool as sinon.SinonStub).getCalls().find(c => c.args[0] === 'get-status')!.args[3];
+}
+
+const statusBot = {
+  health: 14.5,
+  food: 17,
+  isRaining: false,
+  thunderState: 0,
+  time: { day: 3, timeOfDay: 14000, isDay: false },
+  game: { gameMode: 'survival', dimension: 'overworld', difficulty: 'normal' },
+  heldItem: { name: 'iron_sword' }
+};
+
+test('get-status reports health, food, time and held item', async (t) => {
+  const text = (await getStatusExecutor(statusBot)({})).content[0].text;
+
+  t.regex(text, /Health: 14.5\/20/);
+  t.regex(text, /Food: 17\/20/);
+  t.regex(text, /night.*14000/);
+  t.regex(text, /Weather: clear/);
+  t.regex(text, /iron_sword/);
+  t.regex(text, /overworld/);
+});
+
+test('get-status reports thunderstorms and an empty hand', async (t) => {
+  const text = (await getStatusExecutor({ ...statusBot, isRaining: true, thunderState: 1, heldItem: null })({})).content[0].text;
+
+  t.regex(text, /Weather: thunderstorm/);
+  t.regex(text, /Holding: nothing/);
+});
