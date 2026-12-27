@@ -55,6 +55,11 @@ async function main() {
   const server = new McpServer({
     name: "minecraft-mcp-server",
     version: "2.0.4"
+  }, {
+    instructions:
+      "Controls a Minecraft bot. When setting up, call the connect tool first. " +
+      "If any tool says a Microsoft sign-in is required, show the user the link and code from its result exactly as written, " +
+      "wait for them to say they have signed in, then call connect again. Never complete the sign-in yourself."
   });
 
   const factory = new ToolFactory(server, connection);

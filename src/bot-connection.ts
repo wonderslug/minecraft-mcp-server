@@ -23,6 +23,18 @@ interface BotConfig {
   auth?: 'offline' | 'microsoft';
 }
 
+interface ConnectionCheck {
+  connected: boolean;
+  message?: string;
+  signInRequired?: boolean;
+}
+
+interface SignInCode {
+  verification_uri: string;
+  user_code: string;
+  expires_in: number;
+}
+
 interface ConnectionCallbacks {
   onLog: (level: string, message: string) => void;
   onChatMessage: (username: string, message: string) => void;
@@ -36,6 +48,7 @@ export class BotConnection {
   private callbacks: ConnectionCallbacks;
   private isReconnecting = false;
   private isSigningIn = false;
+  private signInCode: { uri: string; code: string; expiresAt: number } | null = null;
   private stayDisconnected = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly reconnectDelayMs: number;
@@ -68,7 +81,8 @@ export class BotConnection {
       port: this.config.port,
       username: this.config.username,
       auth: this.config.auth,
-      onMsaCode: (data: { verification_uri: string; user_code: string }) => {
+      onMsaCode: (data: SignInCode) => {
+        this.signInCode = { uri: data.verification_uri, code: data.user_code, expiresAt: Date.now() + data.expires_in * 1000 };
         this.callbacks.onLog('info', `Microsoft sign-in required: open ${data.verification_uri} and enter code ${data.user_code}`);
       },
       plugins: { pathfinder },
@@ -78,6 +92,7 @@ export class BotConnection {
     this.state = 'connecting';
     this.isReconnecting = false;
     this.isSigningIn = this.config.auth === 'microsoft';
+    this.signInCode = null;
 
     this.registerEventHandlers(this.bot);
   }
@@ -85,6 +100,7 @@ export class BotConnection {
   private registerEventHandlers(bot: mineflayer.Bot): void {
     bot._client.on('session', () => {
       this.isSigningIn = false;
+      this.signInCode = null;
     });
 
     bot._client.on('connect', () => {
@@ -133,6 +149,7 @@ export class BotConnection {
         // After a ping error the sign-in is still running, so keep blocking a second attempt.
         if (!isServerPingError(errorCode, err)) {
           this.isSigningIn = false;
+          this.signInCode = null;
           this.state = 'disconnected';
         }
         return;
@@ -195,7 +212,7 @@ export class BotConnection {
     }, this.reconnectDelayMs);
   }
 
-  async checkConnectionAndReconnect(): Promise<{ connected: boolean; message?: string }> {
+  async checkConnectionAndReconnect(): Promise<ConnectionCheck> {
     if (this.stayDisconnected) {
       return { connected: false, message: 'The bot was disconnected on request. Use the connect tool to rejoin the server.' };
     }
@@ -213,6 +230,8 @@ export class BotConnection {
         if (this.state === 'connected') {
           return { connected: true };
         }
+        const signIn = this.checkSignIn();
+        if (signIn) return signIn;
         await new Promise(resolve => setTimeout(resolve, pollInterval));
       }
 
@@ -228,10 +247,39 @@ export class BotConnection {
     }
 
     if (currentState === 'connecting') {
+      // The code takes a moment to arrive, so wait briefly for it.
+      const giveUpAt = Date.now() + this.reconnectDelayMs * 2;
+      while (this.isSigningIn && !this.checkSignIn() && Date.now() < giveUpAt) {
+        await new Promise(resolve => setTimeout(resolve, Math.min(100, this.reconnectDelayMs)));
+      }
+      const signIn = this.checkSignIn();
+      if (signIn) return signIn;
+
       return { connected: false, message: 'Bot is connecting to the Minecraft server. Please wait a moment and try again.' };
     }
 
     return { connected: true };
+  }
+
+  // Tool results are the only thing an agent sees, so the sign-in link has to be in them.
+  private checkSignIn(): ConnectionCheck | null {
+    if (!this.signInCode || Date.now() >= this.signInCode.expiresAt) return null;
+
+    const { uri, code, expiresAt } = this.signInCode;
+    const minutes = Math.ceil((expiresAt - Date.now()) / 60000);
+    return {
+      connected: false,
+      signInRequired: true,
+      message:
+        `ACTION REQUIRED: a person must sign in to the bot's Microsoft account before it can join Minecraft.\n\n` +
+        `Show the user this link and code exactly as written:\n` +
+        `Link: ${uri}?otc=${code}\n` +
+        `Code: ${code}\n` +
+        `(If the link does not fill in the code, open ${uri} and type it.)\n\n` +
+        `The code expires in about ${minutes} minute(s). It works on any device, including a phone.\n` +
+        `Do not open the link or sign in yourself. When the user says they have signed in, call the connect tool. ` +
+        `If it returns this message again, wait a few seconds and retry; if the code has changed, show the user the new one.`
+    };
   }
 
   // Leaves the server and stays off it until rejoin() is called.
@@ -256,7 +304,7 @@ export class BotConnection {
     this.bot?.end('disconnect.quitting');
   }
 
-  async rejoin(): Promise<{ connected: boolean; message?: string }> {
+  async rejoin(): Promise<ConnectionCheck> {
     this.stayDisconnected = false;
     return this.checkConnectionAndReconnect();
   }

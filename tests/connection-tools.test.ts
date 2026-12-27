@@ -15,7 +15,7 @@ type FakeBot = EventEmitter & { end: sinon.SinonStub; _client: EventEmitter & { 
 // Runs the tools on a real BotConnection. No test contacts Microsoft or a Minecraft server.
 function setup(auth: 'offline' | 'microsoft', socketOpen: boolean) {
   const bots: FakeBot[] = [];
-  sinon.stub(mineflayer, 'createBot').callsFake(() => {
+  const createBot = sinon.stub(mineflayer, 'createBot').callsFake(() => {
     const client = Object.assign(new EventEmitter(), socketOpen ? { socket: {} } : {});
     const bot = Object.assign(new EventEmitter(), { end: sinon.stub(), quit: sinon.stub(), _client: client });
     bots.push(bot);
@@ -38,7 +38,12 @@ function setup(auth: 'offline' | 'microsoft', socketOpen: boolean) {
     return { text: result.content[0].text as string, isError: Boolean(result.isError) };
   };
   const setState = (state: string) => { (connection as unknown as { state: string }).state = state; };
-  return { connection, bots, run, setState };
+  // What the library does when it needs the user to sign in.
+  const issueCode = (user_code: string, expires_in = 900) => createBot.lastCall.args[0].onMsaCode!({
+    user_code, expires_in, verification_uri: 'https://www.microsoft.com/link',
+    device_code: 'secret-device-code', interval: 5, message: 'unused'
+  });
+  return { connection, bots, run, setState, issueCode };
 }
 
 test.afterEach.always(() => {
@@ -122,4 +127,63 @@ test.serial('connect during a pending sign-in resumes it instead of starting ano
   t.regex(result.text, /connecting/);
   t.is(bots.length, 1);
   t.true(bots[0].end.notCalled);
+});
+
+for (const tool of ['connect', 'other-tool']) {
+  test.serial(`${tool} returns the sign-in link and code while sign-in is pending`, async (t) => {
+    const { run, issueCode } = setup('microsoft', false);
+    issueCode('ABCD1234');
+
+    const { text } = await run(tool);
+
+    t.regex(text, /^ACTION REQUIRED/);
+    t.true(text.includes('https://www.microsoft.com/link?otc=ABCD1234'));
+    t.regex(text, /Code: ABCD1234/);
+    t.regex(text, /connect tool/);
+    t.false(text.includes('secret-device-code'));
+  });
+}
+
+test.serial('connect does not report a pending sign-in as a failure', async (t) => {
+  const { run, issueCode } = setup('microsoft', false);
+  issueCode('ABCD1234');
+  t.false((await run('connect')).isError);
+  t.true((await run('other-tool')).isError);
+});
+
+test.serial('a call made just before the code arrives waits for it', async (t) => {
+  const { run, issueCode } = setup('microsoft', false);
+  const result = run('connect');
+  setTimeout(() => issueCode('ABCD1234'), 5);
+  t.regex((await result).text, /ABCD1234/);
+});
+
+test.serial('a call that restarts a failed sign-in returns the new code', async (t) => {
+  const { bots, run, issueCode } = setup('microsoft', false);
+  issueCode('OLD11111');
+  bots[0].emit('error', new Error('Authentication failed, timed out'));
+
+  const result = run('connect');
+  await pause();
+  t.is(bots.length, 2);
+  issueCode('NEW22222');
+
+  const { text } = await result;
+  t.true(text.includes('NEW22222'));
+  t.false(text.includes('OLD11111'));
+});
+
+test.serial('the code is no longer returned once signed in', async (t) => {
+  const { bots, run, issueCode } = setup('microsoft', false);
+  issueCode('ABCD1234');
+  bots[0]._client.emit('session', {});
+  const { text } = await run('connect');
+  t.false(text.includes('ABCD1234'));
+  t.regex(text, /connecting/);
+});
+
+test.serial('an expired code is not returned', async (t) => {
+  const { run, issueCode } = setup('microsoft', false);
+  issueCode('ABCD1234', 0);
+  t.false((await run('connect')).text.includes('ABCD1234'));
 });

@@ -78,6 +78,8 @@ node /path/to/minecraft-mcp-server/dist/main.js --host <host> --port 25565 --use
 
 The bot logs a URL and a short code to stderr. Open the URL on any device, enter the code, wait for `Bot spawned in world`, then stop the process with `Ctrl+C`. Later runs with the same `--username` reuse the cached tokens. If they can no longer be refreshed, a new code is logged.
 
+You can also sign in through your AI client. While a sign-in is pending, every tool returns the link and code for the agent to show you, so asking it to "connect to Minecraft" is enough. The code then appears in that chat, so don't do this in a chat other people can read.
+
 Tokens are cached in `~/.minecraft/nmp-cache` on Linux (`~/Library/Application Support/minecraft/nmp-cache` on macOS, `%APPDATA%\.minecraft\nmp-cache` on Windows). Anyone who can read these files can use the account, so keep them private: run `chmod 700 ~/.minecraft/nmp-cache`, and never commit or share them.
 
 ### Giving the bot instructions in-game
@@ -118,7 +120,7 @@ Once connected to a Minecraft server, Claude can use these commands:
 
 ### Connection
 - `disconnect` - Leave the server and stay off it until `connect` is used
-- `connect` - Rejoin the server after a disconnect
+- `connect` - Join the server or check the connection. Returns the Microsoft sign-in link and code when needed
 
 ### Movement
 - `get-position` - Get the current position of the bot

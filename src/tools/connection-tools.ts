@@ -15,12 +15,15 @@ export function registerConnectionTools(factory: ToolFactory, connection: BotCon
 
   factory.registerTool(
     "connect",
-    "Rejoin the Minecraft server after a disconnect",
+    "Join the Minecraft server, or check whether the bot is connected. If a Microsoft sign-in is needed, returns the link and code to show the user",
     {},
     async () => {
       const result = await connection.rejoin();
-      return result.connected
-        ? factory.createResponse('Connected to the Minecraft server.')
+      if (result.connected) {
+        return factory.createResponse('Connected to the Minecraft server.');
+      }
+      return result.signInRequired
+        ? factory.createResponse(result.message!)
         : factory.createErrorResponse(result.message!);
     },
     false
