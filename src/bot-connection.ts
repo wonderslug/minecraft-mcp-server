@@ -3,7 +3,7 @@ import pathfinderPkg from 'mineflayer-pathfinder';
 const { pathfinder, Movements } = pathfinderPkg;
 import minecraftData from 'minecraft-data';
 
-const SUPPORTED_MINECRAFT_VERSION = '1.21.11';
+const SUPPORTED_MINECRAFT_VERSION = '26.1';
 
 // minecraft-protocol pings the server while Microsoft sign-in is still running and reports both
 // kinds of failure through the same 'error' event. This picks out the ones from the ping: network
