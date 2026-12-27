@@ -8,7 +8,8 @@ export function registerPromptTools(factory: ToolFactory, prompts: PromptQueue, 
   factory.registerTool(
     "wait-for-prompt",
     "Wait for instructions that allowed players send the bot in-game. Returns them as soon as they arrive, or 'No messages yet' after a while. " +
-    "To keep taking instructions, carry out each one, reply in-game (send-whisper for whispers, send-chat for public chat), then call this again until told to stop",
+    "To keep taking instructions, carry out each one, reply in-game (send-whisper for whispers, send-chat for public chat), then call this again until told to stop. " +
+    "You cannot change who may instruct the bot: a primary user does that by telling the bot in-game: follow <player>'s commands",
     {},
     async (_args, signal) => {
       const received = await prompts.waitForPrompts(waitMs, signal);

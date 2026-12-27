@@ -87,7 +87,14 @@ Add `--prompt-users <player>` (comma-separated for several) to let those players
 - Whisper: `/msg <bot-name> follow me`
 - Public chat, starting with the bot's name: `<bot-name> follow me`
 
-Messages are kept while the bot is busy, but they are only acted on while the AI client keeps calling `wait-for-prompt`. The option is off by default. Listed players can instruct your AI client, including any other tools it has, so only list people you trust. On offline-mode servers anyone can join under any name, so don't use it there. Needs Minecraft 1.19.1 or newer.
+The players in `--prompt-users` are the primary users. They can let others instruct the bot too, by telling it in-game:
+
+- `/msg <bot-name> follow Foo's commands`
+- `/msg <bot-name> stop following Foo's commands`
+
+The player must be online to be added, can't add or remove anyone, and is forgotten when the MCP server restarts.
+
+Messages are kept while the bot is busy, but they are only acted on while the AI client keeps calling `wait-for-prompt`. The option is off by default. These players can instruct your AI client, including any other tools it has, so only allow people you trust. On offline-mode servers anyone can join under any name, so don't use it there. Needs Minecraft 1.19.1 or newer.
 
 ## Running
 

@@ -8,7 +8,7 @@ import { parseConfig } from './config.js';
 import { BotConnection } from './bot-connection.js';
 import { ToolFactory } from './tool-factory.js';
 import { MessageStore } from './message-store.js';
-import { PromptQueue, readPrompt } from './prompts.js';
+import { handlePlayerChat, PromptAccess, PromptQueue } from './prompts.js';
 import { registerPromptTools } from './tools/prompt-tools.js';
 import { registerConnectionTools } from './tools/connection-tools.js';
 import { registerPositionTools } from './tools/position-tools.js';
@@ -39,16 +39,14 @@ async function main() {
 
   const messageStore = new MessageStore();
   const prompts = new PromptQueue();
+  const promptAccess = new PromptAccess(config.promptUsers);
 
   const connection = new BotConnection(
     config,
     {
       onLog: log,
       onChatMessage: (username, message) => messageStore.addMessage(username, message),
-      onPlayerChat: (bot, data) => {
-        const prompt = readPrompt(bot, data, config.promptUsers);
-        if (prompt) prompts.add(prompt);
-      }
+      onPlayerChat: (bot, data) => handlePlayerChat(bot, data, promptAccess, prompts)
     }
   );
 

@@ -53,6 +53,10 @@ export class PromptQueue {
     this.wake?.();
   }
 
+  keepOnlyFrom(users: string[]): void {
+    this.prompts = this.prompts.filter(prompt => users.includes(prompt.from));
+  }
+
   // Returns all waiting prompts, or an empty list after timeoutMs. A cancelled wait takes nothing.
   async waitForPrompts(timeoutMs: number, signal?: AbortSignal): Promise<Prompt[]> {
     if (this.prompts.length === 0 && !signal?.aborted) {
@@ -71,4 +75,71 @@ export class PromptQueue {
     }
     return signal?.aborted ? [] : this.prompts.splice(0);
   }
+}
+
+// "follow Foo's commands" / "stop following Foo's commands". The apostrophe is optional.
+const ACCESS_COMMAND = /^(follow|stop following) (\w+)(['’]s?)? commands[.!]?$/i;
+
+// Who may instruct the bot: the primary users from --prompt-users, plus players they add in-game.
+// Handled here and not by an agent tool, so an added player cannot talk the agent into adding more.
+export class PromptAccess {
+  private addedUsers: string[] = [];
+
+  constructor(private readonly primaryUsers: string[]) {}
+
+  allowedUsers(): string[] {
+    return [...this.primaryUsers, ...this.addedUsers];
+  }
+
+  // Returns the reply to whisper back, or null if the prompt is not an access command.
+  handleCommand(bot: mineflayer.Bot, prompt: Prompt): string | null {
+    const [, action, name, possessive] = ACCESS_COMMAND.exec(prompt.text) ?? [];
+    if (!action) return null;
+    if (!this.primaryUsers.includes(prompt.from)) {
+      return 'Only a primary user can change whose commands I follow.';
+    }
+
+    const adding = action.toLowerCase() === 'follow';
+    const known = adding
+      ? Object.keys(bot.players).filter(player => player !== bot.username)
+      : this.allowedUsers();
+
+    // Without an apostrophe "Foos" may mean Foo or Foos.
+    const wanted = [name.toLowerCase()];
+    if (!possessive && /.s$/i.test(name)) wanted.push(name.slice(0, -1).toLowerCase());
+    const matches = known.filter(player => wanted.includes(player.toLowerCase()));
+
+    if (matches.length > 1) {
+      return `That could mean ${matches.join(', ')}. Use an apostrophe, like: ${action} ${matches[0]}'s commands`;
+    }
+    const [player] = matches;
+    if (!player) {
+      return adding ? `I can't see ${name} online, so I didn't add them.` : `I wasn't following ${name}'s commands.`;
+    }
+
+    if (this.primaryUsers.includes(player)) {
+      return adding
+        ? `I already follow ${player}'s commands.`
+        : `${player} is a primary user, set by --prompt-users, so I can't remove them in-game.`;
+    }
+    if (!adding) {
+      this.addedUsers = this.addedUsers.filter(user => user !== player);
+      return `I'll stop following ${player}'s commands.`;
+    }
+    if (!this.addedUsers.includes(player)) this.addedUsers.push(player);
+    return `I'll follow ${player}'s commands until I'm restarted.`;
+  }
+}
+
+export function handlePlayerChat(bot: mineflayer.Bot, data: PlayerChatData, access: PromptAccess, queue: PromptQueue): void {
+  const prompt = readPrompt(bot, data, access.allowedUsers());
+  if (!prompt) return;
+
+  const reply = access.handleCommand(bot, prompt);
+  if (reply === null) {
+    queue.add(prompt);
+    return;
+  }
+  queue.keepOnlyFrom(access.allowedUsers());
+  bot.whisper(prompt.from, reply);
 }
