@@ -5,6 +5,7 @@ export interface ServerConfig {
   host: string;
   port: number;
   username: string;
+  auth: 'offline' | 'microsoft';
 }
 
 export function parseConfig(): ServerConfig {
@@ -23,6 +24,11 @@ export function parseConfig(): ServerConfig {
       type: 'string',
       description: 'Bot username',
       default: 'LLMBot'
+    })
+    .option('auth', {
+      choices: ['offline', 'microsoft'] as const,
+      description: 'Authentication mode (microsoft is required for online-mode servers)',
+      default: 'offline' as const
     })
     .help()
     .alias('help', 'h')

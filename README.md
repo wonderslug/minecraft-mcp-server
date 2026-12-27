@@ -66,6 +66,20 @@ Make sure that [Claude Desktop](https://claude.ai/download) is installed. Open `
 
 Double-check that right `--port` and `--host` parameters were used. Make sure to completely reboot the Claude Desktop application (should be closed in OS tray). 
 
+### Microsoft account authentication
+
+By default the bot joins in offline mode. Servers with `online-mode=true` need a Microsoft account that owns Minecraft: Java Edition. Add `--auth microsoft` and set `--username` to the account email.
+
+Sign in once from a terminal, as the same OS user that will run the MCP server:
+
+```bash
+node /path/to/minecraft-mcp-server/dist/main.js --host <host> --port 25565 --username <account-email> --auth microsoft
+```
+
+The bot logs a URL and a short code to stderr. Open the URL on any device, enter the code, wait for `Bot spawned in world`, then stop the process with `Ctrl+C`. Later runs with the same `--username` reuse the cached tokens. If they can no longer be refreshed, a new code is logged.
+
+Tokens are cached in `~/.minecraft/nmp-cache` on Linux (`~/Library/Application Support/minecraft/nmp-cache` on macOS, `%APPDATA%\.minecraft\nmp-cache` on Windows). Anyone who can read these files can use the account, so keep them private: run `chmod 700 ~/.minecraft/nmp-cache`, and never commit or share them.
+
 ## Running
 
 Make sure Minecraft game is running and the world is opened to LAN. Then start Claude Desktop application and the bot should join the game. 

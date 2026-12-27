@@ -1,4 +1,5 @@
 import test from 'ava';
+import { spawnSync } from 'node:child_process';
 import { parseConfig } from '../src/config.js';
 
 test('parseConfig returns default values', (t) => {
@@ -76,4 +77,41 @@ test('parseConfig handles numeric port as number type', (t) => {
   t.is(config.port, 30000);
   
   process.argv = originalArgv;
+});
+
+test('parseConfig defaults auth to offline', (t) => {
+  const originalArgv = process.argv;
+  process.argv = ['node', 'script.js'];
+
+  const config = parseConfig();
+
+  t.is(config.auth, 'offline');
+
+  process.argv = originalArgv;
+});
+
+test('parseConfig parses microsoft auth', (t) => {
+  const originalArgv = process.argv;
+  process.argv = ['node', 'script.js', '--auth', 'microsoft'];
+
+  const config = parseConfig();
+
+  t.is(config.auth, 'microsoft');
+
+  process.argv = originalArgv;
+});
+
+test('--help output lists the auth option', (t) => {
+  const result = spawnSync(process.execPath, ['--import=tsx', 'src/main.ts', '--help'], { encoding: 'utf8' });
+
+  t.is(result.status, 0);
+  t.regex(result.stdout, /--auth .*"offline", "microsoft"/s);
+});
+
+test('unknown auth value is rejected with a visible error', (t) => {
+  const result = spawnSync(process.execPath, ['--import=tsx', 'src/main.ts', '--auth', 'mojang'], { encoding: 'utf8', timeout: 30000 });
+
+  t.is(result.status, 1);
+  t.regex(result.stderr, /Invalid values/);
+  t.is(result.stdout, '');
 });

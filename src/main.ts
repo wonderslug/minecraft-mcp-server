@@ -18,8 +18,6 @@ import { registerGameStateTools } from './tools/gamestate-tools.js';
 import { registerCraftingTools } from './tools/crafting-tools.js';
 import { registerFurnaceTools } from './tools/furnace-tools.js';
 
-setupStdioFiltering();
-
 process.on('unhandledRejection', (reason) => {
   log('error', `Unhandled rejection: ${reason}`);
 });
@@ -29,7 +27,10 @@ process.on('uncaughtException', (error) => {
 });
 
 async function main() {
+  // Parse first: the filter would hide --help output and invalid option errors.
   const config = parseConfig();
+  setupStdioFiltering();
+
   const messageStore = new MessageStore();
 
   const connection = new BotConnection(

@@ -1,5 +1,7 @@
 import test from 'ava';
 import sinon from 'sinon';
+import { EventEmitter } from 'node:events';
+import mineflayer from 'mineflayer';
 import { BotConnection } from '../src/bot-connection.js';
 
 test('constructor initializes with correct state', (t) => {
@@ -171,4 +173,134 @@ test('cleanup does not throw when no bot exists', (t) => {
   t.notThrows(() => {
     connection.cleanup();
   });
+});
+
+// Replaces mineflayer.createBot so no test contacts Microsoft or a Minecraft server.
+function connectWithFakeBot(auth?: 'offline' | 'microsoft') {
+  const bots: EventEmitter[] = [];
+  const createBot = sinon.stub(mineflayer, 'createBot').callsFake(() => {
+    const bot = Object.assign(new EventEmitter(), { quit: sinon.stub(), _client: new EventEmitter() });
+    bots.push(bot);
+    return bot as unknown as mineflayer.Bot;
+  });
+  const callbacks = { onLog: sinon.stub(), onChatMessage: sinon.stub() };
+  const connection = new BotConnection({ host: 'localhost', port: 25565, username: 'TestBot', auth }, callbacks, 10);
+  connection.connect();
+  return { connection, createBot, bots, callbacks };
+}
+
+const msaCode = {
+  device_code: 'secret-device-code',
+  user_code: 'ABCD1234',
+  verification_uri: 'https://www.microsoft.com/link',
+  expires_in: 900,
+  interval: 5,
+  message: 'unused'
+};
+
+test.afterEach.always(() => {
+  sinon.restore();
+});
+
+for (const auth of ['offline', 'microsoft'] as const) {
+  test.serial(`connect passes ${auth} auth to createBot`, (t) => {
+    const { createBot } = connectWithFakeBot(auth);
+
+    t.is(createBot.firstCall.args[0].auth, auth);
+  });
+}
+
+test.serial('sign-in URL and user code are logged without the device code', (t) => {
+  const { createBot, callbacks } = connectWithFakeBot('microsoft');
+
+  createBot.firstCall.args[0].onMsaCode!(msaCode);
+
+  t.true(callbacks.onLog.calledOnce);
+  const message = callbacks.onLog.firstCall.args[1];
+  t.true(message.includes('https://www.microsoft.com/link'));
+  t.true(message.includes('ABCD1234'));
+  t.false(message.includes('secret-device-code'));
+});
+
+test.serial('failed sign-in ends disconnected and the next check retries', async (t) => {
+  const { connection, createBot, bots } = connectWithFakeBot('microsoft');
+  createBot.firstCall.args[0].onMsaCode!(msaCode);
+
+  bots[0].emit('error', new Error('Authentication failed, timed out'));
+  t.is(connection.getState(), 'disconnected');
+
+  const check = connection.checkConnectionAndReconnect();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  t.is(createBot.callCount, 2);
+
+  (connection as unknown as { state: string }).state = 'connected';
+  t.true((await check).connected);
+});
+
+test.serial('token cache write failure during sign-in ends disconnected', (t) => {
+  const { connection, bots } = connectWithFakeBot('microsoft');
+
+  bots[0].emit('error', Object.assign(new Error('permission denied'), { code: 'EACCES', syscall: 'open' }));
+
+  t.is(connection.getState(), 'disconnected');
+});
+
+// The library throws these while handling the ping response, whatever the wording.
+function versionError(message: string) {
+  const error = new Error(message);
+  error.stack = `Error: ${message}\n    at node_modules/minecraft-protocol/src/client/autoVersion.js:32:28`;
+  return error;
+}
+
+const pingErrors = [
+  Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+  Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+  new Error('ETIMEDOUT'),
+  versionError("Unsupported protocol version '779'"),
+  versionError("Cannot read properties of undefined (reading 'minecraftVersion')"),
+  versionError('No data available for version 26.4')
+];
+
+for (const error of pingErrors) {
+  test.serial(`no second attempt while sign-in is pending after ping error: ${error.message}`, async (t) => {
+    const { connection, createBot, bots } = connectWithFakeBot('microsoft');
+    createBot.firstCall.args[0].onMsaCode!(msaCode);
+
+    bots[0].emit('error', error);
+    const result = await connection.checkConnectionAndReconnect();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    t.is(connection.getState(), 'connecting');
+    t.false(result.connected);
+    t.true(createBot.calledOnce);
+  });
+}
+
+test.serial('non-fatal error after sign-in completes keeps connecting', (t) => {
+  const { connection, bots } = connectWithFakeBot('microsoft');
+
+  (bots[0] as unknown as { _client: EventEmitter })._client.emit('session', {});
+  bots[0].emit('error', new Error('Parse error for login.toClient'));
+
+  t.is(connection.getState(), 'connecting');
+});
+
+test.serial('connection ending before spawn ends disconnected', (t) => {
+  const { connection, bots } = connectWithFakeBot();
+
+  bots[0].emit('end', 'socketClosed');
+
+  t.is(connection.getState(), 'disconnected');
+  t.is(connection.getBot(), null);
+});
+
+test.serial('old connection ending during a scheduled reconnect does not reset state', (t) => {
+  const { connection, bots } = connectWithFakeBot();
+
+  bots[0].emit('kicked', 'bye');
+  connection.attemptReconnect();
+  bots[0].emit('end', 'socketClosed');
+  t.is(connection.getState(), 'connecting');
+
+  connection.cleanup();
 });

@@ -5,12 +5,21 @@ import minecraftData from 'minecraft-data';
 
 const SUPPORTED_MINECRAFT_VERSION = '1.21.11';
 
+// minecraft-protocol pings the server while Microsoft sign-in is still running and reports both
+// kinds of failure through the same 'error' event. This picks out the ones from the ping: network
+// errors, and version errors thrown by the library's autoVersion.js.
+function isServerPingError(code: string, err: Error): boolean {
+  const networkError = /^(ECONN|EPIPE|ETIMEDOUT|EHOST|ENET|ENOTFOUND|EAI_|Parse error)/;
+  return networkError.test(code) || networkError.test(err.message) || /autoVersion\.js/.test(err.stack ?? '');
+}
+
 type ConnectionState = 'connected' | 'connecting' | 'disconnected';
 
 interface BotConfig {
   host: string;
   port: number;
   username: string;
+  auth?: 'offline' | 'microsoft';
 }
 
 interface ConnectionCallbacks {
@@ -24,6 +33,7 @@ export class BotConnection {
   private config: BotConfig;
   private callbacks: ConnectionCallbacks;
   private isReconnecting = false;
+  private isSigningIn = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly reconnectDelayMs: number;
 
@@ -54,17 +64,26 @@ export class BotConnection {
       host: this.config.host,
       port: this.config.port,
       username: this.config.username,
+      auth: this.config.auth,
+      onMsaCode: (data: { verification_uri: string; user_code: string }) => {
+        this.callbacks.onLog('info', `Microsoft sign-in required: open ${data.verification_uri} and enter code ${data.user_code}`);
+      },
       plugins: { pathfinder },
     };
 
     this.bot = mineflayer.createBot(botOptions);
     this.state = 'connecting';
     this.isReconnecting = false;
+    this.isSigningIn = this.config.auth === 'microsoft';
 
     this.registerEventHandlers(this.bot);
   }
 
   private registerEventHandlers(bot: mineflayer.Bot): void {
+    bot._client.on('session', () => {
+      this.isSigningIn = false;
+    });
+
     bot.once('spawn', async () => {
       this.state = 'connected';
       this.callbacks.onLog('info', 'Bot spawned in world');
@@ -94,6 +113,16 @@ export class BotConnection {
 
       this.callbacks.onLog('error', `Bot error [${errorCode}]: ${errorMsg}`);
 
+      if (this.isSigningIn) {
+        // No socket is open yet, so a failed sign-in is never followed by an 'end' event.
+        // After a ping error the sign-in is still running, so keep blocking a second attempt.
+        if (!isServerPingError(errorCode, err)) {
+          this.isSigningIn = false;
+          this.state = 'disconnected';
+        }
+        return;
+      }
+
       if (errorCode === 'ECONNREFUSED' || errorCode === 'ETIMEDOUT') {
         this.state = 'disconnected';
       }
@@ -106,7 +135,7 @@ export class BotConnection {
     bot.on('end', (reason) => {
       this.callbacks.onLog('info', `Bot disconnected: ${this.formatError(reason)}`);
 
-      if (this.state === 'connected') {
+      if (!this.isReconnecting) {
         this.state = 'disconnected';
       }
 
